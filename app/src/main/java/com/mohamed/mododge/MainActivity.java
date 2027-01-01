@@ -48,7 +48,11 @@ public class MainActivity extends Activity {
         Uri uri = intent.getData();
         if ("mododge".equals(uri.getScheme()) && "login-callback".equals(uri.getHost())) {
             pendingAuthCallback = uri.toString();
-            if (webView != null && hasInternet()) deliverAuthCallback(pendingAuthCallback);
+            if (webView != null && hasInternet()) {
+                String callback = pendingAuthCallback;
+                pendingAuthCallback = null;
+                deliverAuthCallback(callback);
+            }
         }
     }
 
