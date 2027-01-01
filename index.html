@@ -21,25 +21,65 @@
 <script type="module">
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 const isAndroidApp=!!window.AndroidApp;
-const supabase = createClient("https://uvoblheqqmozeyztqiyl.supabase.co","sb_publishable_pI4gjEzfmVHkqwAcTV5jHA_nOBQ0wdD",{auth:{flowType:isAndroidApp?"pkce":"implicit",detectSessionInUrl:!isAndroidApp,autoRefreshToken:true,persistSession:true}});
+const supabase=createClient("https://uvoblheqqmozeyztqiyl.supabase.co","sb_publishable_pI4gjEzfmVHkqwAcTV5jHA_nOBQ0wdD",{auth:{flowType:isAndroidApp?"pkce":"implicit",detectSessionInUrl:!isAndroidApp,autoRefreshToken:true,persistSession:true}});
 const loginButton=document.getElementById("googleLogin");
+let authBusy=false;
 const showUser=async(session)=>{
  if(!loginButton)return;
- if(!session?.user){loginButton.textContent="🔐 دخول Google";loginButton.onclick=async()=>{
-  if(isAndroidApp){const {data,error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:"mododge://login-callback/",skipBrowserRedirect:true}});if(error||!data?.url){alert("تعذر بدء تسجيل Google: "+(error?.message||"حاول مرة أخرى"));return;}window.AndroidApp.openAuthUrl(data.url);return;}
-  const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname}});if(error)alert("تعذر بدء تسجيل Google: "+error.message);
- };return;}
+ if(!session?.user){
+  loginButton.textContent=authBusy?"جارٍ فتح Google…":"🔐 دخول Google";
+  if(!authBusy)loginButton.onclick=startGoogleLogin;
+  return;
+ }
  const user=session.user;
  const name=user.user_metadata?.full_name||user.user_metadata?.name||user.email||"لاعب";
  loginButton.textContent="👤 "+name.slice(0,16)+" · خروج";
- loginButton.onclick=async()=>{if(confirm("تسجيل الخروج من حساب MO DODGE؟"))await supabase.auth.signOut()};
+ loginButton.onclick=async()=>{if(confirm("تسجيل الخروج من حساب MO DODGE؟")){const {error}=await supabase.auth.signOut();if(error)alert("تعذر تسجيل الخروج: "+error.message)}};
 };
+async function startGoogleLogin(){
+ if(authBusy)return;
+ authBusy=true;
+ loginButton.disabled=true;
+ loginButton.textContent="جارٍ فتح Google…";
+ try{
+  if(isAndroidApp){
+   if(!window.AndroidApp||typeof window.AndroidApp.openAuthUrl!=="function")throw new Error("تعذر الاتصال بتطبيق Android. أغلق التطبيق وافتحه مرة أخرى.");
+   const {data,error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:"mododge://login-callback/",skipBrowserRedirect:true}});
+   if(error||!data?.url)throw error||new Error("لم يتم إنشاء رابط تسجيل الدخول");
+   window.AndroidApp.openAuthUrl(data.url);
+  }else{
+   const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname}});
+   if(error)throw error;
+  }
+ }catch(e){alert("تعذر بدء تسجيل Google: "+(e?.message||"حاول مرة أخرى"));}
+ finally{
+  authBusy=false;
+  loginButton.disabled=false;
+  const {data:{session}}=await supabase.auth.getSession().catch(()=>({data:{session:null}}));
+  await showUser(session);
+ }
+}
+if(loginButton){
+ loginButton.type="button";
+ loginButton.onclick=startGoogleLogin;
+ loginButton.disabled=false;
+}
 window.handleMododgeAuthCallback=async(callbackUrl)=>{
- try{const u=new URL(callbackUrl);const error=u.searchParams.get("error_description")||u.searchParams.get("error");if(error)throw new Error(error);const code=u.searchParams.get("code");if(!code)throw new Error("لم يصل رمز تسجيل الدخول");const {data,error:exchangeError}=await supabase.auth.exchangeCodeForSession(code);if(exchangeError)throw exchangeError;await showUser(data.session);return "ok";}catch(e){alert("تعذر إكمال تسجيل الدخول: "+e.message);return "error";}
+ try{
+  const u=new URL(callbackUrl);
+  const error=u.searchParams.get("error_description")||u.searchParams.get("error");
+  if(error)throw new Error(error);
+  const code=u.searchParams.get("code");
+  if(!code)throw new Error("لم يصل رمز تسجيل الدخول");
+  const {data,error:exchangeError}=await supabase.auth.exchangeCodeForSession(code);
+  if(exchangeError)throw exchangeError;
+  await showUser(data.session);
+  return "ok";
+ }catch(e){alert("تعذر إكمال تسجيل الدخول: "+e.message);return "error";}
 };
-const {data:{session}}=await supabase.auth.getSession();await showUser(session);
 supabase.auth.onAuthStateChange((_event,next)=>{showUser(next)});
 window.MODODGE_AUTH={supabase,async loadWeeklyLeaderboard(){const since=new Date(Date.now()-7*86400000).toISOString();const {data,error}=await supabase.from("game_scores").select("score,stage,created_at,user_id").gte("created_at",since).order("score",{ascending:false}).limit(10);if(error)throw error;return data||[];}};
+supabase.auth.getSession().then(({data,error})=>{if(error)console.warn("Auth session unavailable:",error.message);showUser(data?.session||null)}).catch(error=>console.warn("Auth initialization failed:",error));
 </script>
 <script>
 (()=>{const c=document.querySelector('canvas'),x=c.getContext('2d'),$=id=>document.getElementById(id);let w,h,dpr,run=false,freePlay=false,freeCoinsEarned=0,paidHundreds=0,stage=0,score=0,t=0,last=0,lastFrame=0,ob=[],px=0,tx=0,py=0,img=null,track=null;let activeMode='classic',roadOwned=localStorage.getItem('mododgeRoadOwned')==='1',ownedModes=JSON.parse(localStorage.getItem('mododgeOwnedModes')||'[]'),roadCars=[];let audioCtx=null,musicTimer=null,noteIndex=0,soundOn=true,activeSong=localStorage.getItem('mododgeSong')||'arcade';let activeAvatar=localStorage.getItem('mododgeAvatar')||'',activeFrame=localStorage.getItem('mododgeFrame')||'',wallet=+(localStorage.getItem('mododgeCoins')||0),unlocked=JSON.parse(localStorage.getItem('mododgeLevels')||'[0]'),best=+(localStorage.getItem('mododgeBest')||0),owned=JSON.parse(localStorage.getItem('mododgeOwned')||'[]'),cloudOwned=[];const songCatalog=[{id:'arcade',name:'Neon Rush',price:0,mel:[392,493.88,587.33,493.88,440,523.25,659.25,523.25,392,493.88,587.33,783.99,698.46,587.33,523.25,493.88]},{id:'cyber',name:'Cyber Pulse',price:120,mel:[523,659,784,659,587,698,880,698,523,659,784,988,880,784,698,659]},{id:'speed',name:'Turbo Drive',price:160,mel:[330,392,494,392,330,440,523,440,349,440,523,659,587,523,440,392]},{id:'space',name:'Space Runner',price:180,mel:[262,330,392,523,440,392,330,262,294,370,440,587,523,440,370,294]},{id:'boss',name:'Boss Battle',price:220,mel:[196,196,294,196,220,220,330,220,174,174,262,174,196,247,294,392]},{id:'chill',name:'Midnight Flow',price:140,mel:[440,523,659,523,392,494,587,494,349,440,523,440,330,392,494,392]}];let shopGoods=[{id:'frame-gold',name:'إطار ذهبي',price:180,type:'frame',value:'#ffd45a',style:'solid'},{id:'frame-neon',name:'إطار نيون',price:220,type:'frame',value:'#42f5ff',style:'glow'},{id:'frame-fire',name:'إطار اللهب',price:280,type:'frame',value:'#ff6238',style:'glow'},{id:'frame-purple',name:'إطار بنفسجي',price:240,type:'frame',value:'#bb70ff',style:'double'},{id:'frame-emerald',name:'إطار زمردي',price:300,type:'frame',value:'#42ff9b',style:'double'},{id:'frame-rainbow',name:'إطار قوس قزح',price:420,type:'frame',value:'rainbow',style:'rainbow'},{id:'frame-diamond',name:'إطار الماسة',price:500,type:'frame',value:'#b9f6ff',style:'diamond'},{id:'frame-legend',name:'إطار الأسطورة',price:750,type:'frame',value:'#ffe17a',style:'legend'},{id:'avatar-fox',name:'أفاتار الثعلب',price:180,type:'avatar',value:'🦊'},{id:'avatar-robot',name:'روبوت نيون',price:220,type:'avatar',value:'🤖'},{id:'avatar-alien',name:'فضائي',price:260,type:'avatar',value:'👽'},{id:'avatar-ninja',name:'نينجا',price:300,type:'avatar',value:'🥷'},{id:'avatar-cat',name:'قط مشاغب',price:160,type:'avatar',value:'🐱'},{id:'avatar-dragon',name:'تنين',price:420,type:'avatar',value:'🐲'},{id:'avatar-skull',name:'جمجمة',price:350,type:'avatar',value:'💀'},{id:'avatar-crown',name:'ملك النيون',price:500,type:'avatar',value:'👑'},{id:'cyan',name:'لون سماوي',price:80,type:'color',value:'#30cfff'},{id:'purple',name:'لون بنفسجي',price:120,type:'color',value:'#b66bff'},{id:'gold',name:'لون ذهبي',price:180,type:'color',value:'#ffe45c'},{id:'rose',name:'لون وردي',price:160,type:'color',value:'#ff4fa3'},{id:'ice',name:'لون جليدي',price:220,type:'color',value:'#a8f1ff'},{id:'lime',name:'لون ليموني',price:140,type:'color',value:'#b8ff36'},{id:'star',name:'شكل نجمة',price:150,type:'shape',value:'star'},{id:'diamond',name:'شكل ماسة',price:200,type:'shape',value:'diamond'},{id:'cube',name:'شكل مكعب',price:100,type:'shape',value:'cube'},{id:'orb',name:'كرة نيون',price:250,type:'shape',value:'ball'},{id:'crimson',name:'أحمر ناري',price:190,type:'color',value:'#ff334f'},{id:'ocean',name:'أزرق محيطي',price:210,type:'color',value:'#087cff'},{id:'mint',name:'نعناعي',price:170,type:'color',value:'#52ffc4'},{id:'sunset',name:'غروب الشمس',price:240,type:'color',value:'#ff8b42'},{id:'lavender',name:'لافندر',price:230,type:'color',value:'#c49bff'},{id:'plasma',name:'بلازما',price:280,type:'color',value:'#ff35d3'},{id:'toxic',name:'سام',price:260,type:'color',value:'#a4ff00'},{id:'ruby',name:'ياقوت',price:320,type:'color',value:'#e60045'},{id:'sapphire',name:'ياقوت أزرق',price:320,type:'color',value:'#174bff'},{id:'copper',name:'نحاس',price:300,type:'color',value:'#c87538'},{id:'pearl',name:'لؤلؤ',price:350,type:'color',value:'#f1f4ff'},{id:'neonwhite',name:'نيون أبيض',price:400,type:'color',value:'#ffffff'},{id:'emerald',name:'زمرد',price:360,type:'color',value:'#00c878'},{id:'magenta',name:'ماجنتا',price:290,type:'color',value:'#ff00a8'},{id:'fire',name:'لهب',price:420,type:'color',value:'#ff5a18'},{id:'electric',name:'كهربائي',price:450,type:'color',value:'#e5ff00'},{id:'midnight',name:'منتصف الليل',price:380,type:'color',value:'#34406f'},{id:'aurora',name:'الشفق القطبي',price:500,type:'color',value:'#47f5d0'},{id:'galaxy',name:'مجرة',price:600,type:'color',value:'#8c52ff'},{id:'blackice',name:'جليد أسود',price:550,type:'color',value:'#64748b'},{id:'legend',name:'لون الأسطورة',price:800,type:'color',value:'#ffdf70'}];function saveProgress(){localStorage.setItem('mododgeCoins',wallet);localStorage.setItem('mododgeLevels',JSON.stringify(unlocked));localStorage.setItem('mododgeBest',best);localStorage.setItem('mododgeOwned',JSON.stringify(owned));$('wallet').textContent='🪙 '+wallet+' كوين'}function renderLevels(){let current=+$('level').value;$('level').innerHTML=names.map((n,i)=>'<option value="'+i+'" '+(unlocked.includes(i)?'':'disabled')+'>'+ (unlocked.includes(i)?'🔓':'🔒')+' المرحلة '+(i+1)+' — '+n+'</option>').join('');$('level').value=unlocked.includes(current)?current:Math.max(...unlocked)}function equipGood(g){if(g.type==='color')$('color').value=g.value;else if(g.type==='shape')$('shape').value=g.value;else if(g.type==='frame'){activeFrame=g.id;localStorage.setItem('mododgeFrame',activeFrame)}else{activeAvatar=g.value;localStorage.setItem('mododgeAvatar',activeAvatar)}}
