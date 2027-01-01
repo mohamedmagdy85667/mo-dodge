@@ -2,6 +2,7 @@ package com.mohamed.mododge;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -17,6 +18,7 @@ public class MainActivity extends Activity {
     private android.webkit.ValueCallback<Uri[]> uploadCallback;
     private static final int FILE_CHOOSER_REQUEST = 1001;
     private static final String ONLINE_URL = "https://mo-dodge.pages.dev";
+    private String pendingAuthCallback;
 
     private boolean hasInternet() {
         ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
@@ -34,6 +36,39 @@ public class MainActivity extends Activity {
         else webView.loadUrl("file:///android_asset/index.html");
     }
 
+    private void deliverAuthCallback(String callbackUrl) {
+        if (webView == null) { pendingAuthCallback = callbackUrl; return; }
+        webView.post(() -> webView.evaluateJavascript(
+                "window.handleMododgeAuthCallback && window.handleMododgeAuthCallback(" +
+                        org.json.JSONObject.quote(callbackUrl) + ")", null));
+    }
+
+    private void handleDeepLink(Intent intent) {
+        if (intent == null || intent.getData() == null) return;
+        Uri uri = intent.getData();
+        if ("mododge".equals(uri.getScheme()) && "login-callback".equals(uri.getHost())) {
+            pendingAuthCallback = uri.toString();
+            if (webView != null && hasInternet()) deliverAuthCallback(pendingAuthCallback);
+        }
+    }
+
+    public class AndroidBridge {
+        @JavascriptInterface
+        public void openAuthUrl(String rawUrl) {
+            runOnUiThread(() -> {
+                try {
+                    Uri uri = Uri.parse(rawUrl);
+                    if (!"https".equals(uri.getScheme())
+                            || !"uvoblheqqmozeyztqiyl.supabase.co".equals(uri.getHost())
+                            || !"/auth/v1/authorize".equals(uri.getPath())) {
+                        return;
+                    }
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (Exception ignored) { }
+            });
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -47,7 +82,18 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(true);
         settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        webView.setWebViewClient(new WebViewClient());
+        webView.addJavascriptInterface(new AndroidBridge(), "AndroidApp");
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (pendingAuthCallback != null && hasInternet()) {
+                    String callback = pendingAuthCallback;
+                    pendingAuthCallback = null;
+                    deliverAuthCallback(callback);
+                }
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> callback, FileChooserParams params) {
@@ -64,7 +110,15 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(webView);
+        handleDeepLink(getIntent());
         loadApp();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDeepLink(intent);
     }
 
     @Override
