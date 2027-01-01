@@ -1,4 +1,4 @@
-name: Build MO DODGE Android APK
+name: Build MO DODGE Android APK and AAB
 
 on:
   push:
@@ -22,13 +22,17 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
       - name: Build installable debug APK
         run: gradle --no-daemon assembleDebug
-      - name: Upload APK
+      - name: Build Google Play Android App Bundle
+        run: gradle --no-daemon bundleRelease
+      - name: Upload Android builds
         uses: actions/upload-artifact@v4
         with:
-          name: MO-DODGE-Android-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: MO-DODGE-Android-Builds
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
