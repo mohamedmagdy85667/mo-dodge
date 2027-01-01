@@ -19,6 +19,7 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 1001;
     private static final String ONLINE_URL = "https://mo-dodge.pages.dev";
     private String pendingAuthCallback;
+    private boolean pageReady = false;
 
     private boolean hasInternet() {
         ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
@@ -37,10 +38,13 @@ public class MainActivity extends Activity {
     }
 
     private void deliverAuthCallback(String callbackUrl) {
-        if (webView == null) { pendingAuthCallback = callbackUrl; return; }
+        if (webView == null || !pageReady) { pendingAuthCallback = callbackUrl; return; }
         webView.post(() -> webView.evaluateJavascript(
-                "window.handleMododgeAuthCallback && window.handleMododgeAuthCallback(" +
-                        org.json.JSONObject.quote(callbackUrl) + ")", null));
+                "if (typeof window.handleMododgeAuthCallback === 'function') {" +
+                        "window.handleMododgeAuthCallback(" +
+                        org.json.JSONObject.quote(callbackUrl) + ");" +
+                        "} else { window.__pendingMododgeAuthCallback = " +
+                        org.json.JSONObject.quote(callbackUrl) + "; }", null));
     }
 
     private void handleDeepLink(Intent intent) {
@@ -48,7 +52,7 @@ public class MainActivity extends Activity {
         Uri uri = intent.getData();
         if ("mododge".equals(uri.getScheme()) && "login-callback".equals(uri.getHost())) {
             pendingAuthCallback = uri.toString();
-            if (webView != null && hasInternet()) {
+            if (pageReady && hasInternet()) {
                 String callback = pendingAuthCallback;
                 pendingAuthCallback = null;
                 deliverAuthCallback(callback);
@@ -91,6 +95,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                pageReady = true;
                 if (pendingAuthCallback != null && hasInternet()) {
                     String callback = pendingAuthCallback;
                     pendingAuthCallback = null;
